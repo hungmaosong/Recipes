@@ -1,241 +1,132 @@
 /* =========================================================
    線上食譜筆記 - 原生 JavaScript
-   目前使用內建假資料（Mock Data）與 localStorage 暫存測試
+   串接 Google Apps Script Web App API（Google 試算表）
+   試算表欄位：id, title, category, servings, time, ingredients, steps, notes, author, createdAt
    ========================================================= */
 
 "use strict";
 
-// TODO: 未來替換為 Google Apps Script API 網址（部署為網頁應用程式後的 /exec URL）
-const GAS_API_URL = "";
-
-const STORAGE_KEY = "recipe_notebook_custom_recipes_v1";
-
-/**
- * 內建中式／家常菜範例資料（Mock Data）
- * 欄位結構與 Google 試算表串接格式保持一致：
- * id, title, category, servings, cookTime, author, ingredients, steps, notes, createdAt
- */
-const MOCK_RECIPES = [
-  {
-    id: "mock-1",
-    title: "番茄滑蛋",
-    category: "懶人料理",
-    servings: "2人份",
-    cookTime: "15分鐘內",
-    author: "阿明",
-    ingredients: [
-      "雞蛋 4顆",
-      "熟透牛番茄 2顆",
-      "青蔥 1支（切蔥花）",
-      "番茄醬 1大匙",
-      "細砂糖 1茶匙",
-      "鹽 適量",
-      "清水 2大匙",
-      "太白粉水 少許（可省略）"
-    ].join("\n"),
-    steps: [
-      "牛番茄去蒂切成滾刀塊；雞蛋打散，加入少許鹽與 1 大匙清水拌勻，蛋會更滑嫩。",
-      "熱鍋下 1.5 大匙油，中火倒入蛋液，待邊緣略凝固後輕輕推炒至約七分熟，先盛出備用。",
-      "同鍋補少許油，放入蔥白與番茄塊翻炒，加入番茄醬、糖與 1 大匙清水，蓋鍋悶煮 2 分鐘至番茄軟化出汁。",
-      "試一下酸甜度後加鹽調整，倒回滑蛋與蔥綠輕拌均勻；若喜歡濃稠醬汁可淋一點太白粉水即可起鍋。"
-    ].join("\n"),
-    notes: "選用偏熟、壓起來微軟的牛番茄最容易炒出紅潤茄汁。白飯殺手，冷掉帶便當也很好吃。",
-    createdAt: "2026-12-20T18:30:00+08:00"
-  },
-  {
-    id: "mock-2",
-    title: "古早味瓜仔肉燥",
-    category: "主菜",
-    servings: "4人份",
-    cookTime: "30分鐘內",
-    author: "媽媽的筆記",
-    ingredients: [
-      "豬絞肉（粗絞、肥瘦 3:7） 400g",
-      "脆瓜罐頭 1罐（約 170g，瓜與湯汁分開）",
-      "紅蔥頭 4瓣（切末）",
-      "蒜頭 3瓣（切末）",
-      "醬油 2大匙",
-      "米酒 1大匙",
-      "白胡椒粉 少許",
-      "清水 150ml"
-    ].join("\n"),
-    steps: [
-      "脆瓜取出切成細丁，罐頭內的醬汁保留備用。",
-      "冷鍋放一點油，小火爆香紅蔥頭末至微金黃，接著加入蒜末炒出香氣。",
-      "轉中火下豬絞肉，鋪平煎至底部微焦再翻炒散開，逼出油脂與肉香。",
-      "沿鍋邊熗入米酒與醬油炒香，再加入脆瓜丁、罐頭醬汁、清水與白胡椒粉拌勻。",
-      "轉小火加蓋慢燉 15～20 分鐘至湯汁收成濃郁鹹香的狀態，關火即可拌飯或拌麵。"
-    ].join("\n"),
-    notes: "脆瓜本身已有鹹甜味，起鍋前務必試味道，通常不需要額外加鹽或糖。一次多煮一點，分裝冷藏可吃 3 天。",
-    createdAt: "2026-12-18T12:10:00+08:00"
-  },
-  {
-    id: "mock-3",
-    title: "香菇剝皮辣椒雞湯",
-    category: "湯品",
-    servings: "4人份",
-    cookTime: "1小時以上",
-    author: "外婆",
-    ingredients: [
-      "仿土雞腿塊 1大隻（約 600g）",
-      "乾香菇 8朵",
-      "剝皮辣椒 6～8根（含湯汁約 4大匙）",
-      "老薑 5片",
-      "米酒 2大匙",
-      "鹽 適量",
-      "清水 1800ml"
-    ].join("\n"),
-    steps: [
-      "乾香菇快速沖洗後以溫水泡發約 20 分鐘，香菇水留著沉澱備用。",
-      "雞腿塊冷水下鍋，加入 2 片薑與 1 大匙米酒，小火汆燙去血水後撈出，以溫水洗淨表面浮沫。",
-      "另取湯鍋放入雞腿塊、薑片、泡發香菇、香菇水與清水，大火煮滾後轉小火慢燉 40 分鐘。",
-      "加入剝皮辣椒（可切段）與辣椒罐頭湯汁、剩餘米酒，再小火滾 10～15 分鐘讓甘甜與微辣融進湯裡。",
-      "最後視個人口味補少許鹽即可上桌。"
-    ].join("\n"),
-    notes: "剝皮辣椒如果太早下鍋，香氣和脆度會煮散，建議最後 15 分鐘再放。冬天喝一碗非常暖胃。",
-    createdAt: "2026-12-15T19:00:00+08:00"
-  },
-  {
-    id: "mock-4",
-    title: "嫩煎雞胸溫沙拉佐和風柚子醬",
-    category: "減脂",
-    servings: "1人份",
-    cookTime: "15分鐘內",
-    author: "小嵐",
-    ingredients: [
-      "雞胸肉 150g",
-      "綜合生菜 80g",
-      "小番茄 6顆（對半切）",
-      "綠花椰菜 6朵",
-      "水煮蛋 1顆",
-      "橄欖油 1茶匙",
-      "鹽與黑胡椒 適量",
-      "和風柚子醬 1.5大匙"
-    ].join("\n"),
-    steps: [
-      "雞胸肉斜切成約 1.5 公分厚的片狀，兩面抹上少許鹽與黑胡椒，靜置 5 分鐘。",
-      "綠花椰菜切小朵，放入滾水中加少許鹽燙 90 秒後撈起瀝乾。",
-      "平底鍋刷上薄薄一層橄欖油，中火放下雞胸片，每面各煎約 2 分鐘至金黃微焦，關火加蓋悶 2 分鐘鎖住肉汁。",
-      "碗底鋪上生菜、溫熱花椰菜、小番茄與對切水煮蛋，放上切片雞胸，最後淋上和風柚子醬即可享用。"
-    ].join("\n"),
-    notes: "雞肉切片再煎可以大幅縮短加熱時間，也不容易乾柴。想增加飽足感可再加半條蒸地瓜。",
-    createdAt: "2026-12-12T12:40:00+08:00"
-  },
-  {
-    id: "mock-5",
-    title: "黑糖桂圓燕麥糕",
-    category: "點心",
-    servings: "6人份",
-    cookTime: "1小時以上",
-    author: "阿芳",
-    ingredients: [
-      "即食燕麥片 150g",
-      "黑糖 50g",
-      "桂圓肉 40g",
-      "低筋麵粉 40g",
-      "無糖豆漿或牛奶 220ml",
-      "雞蛋 1顆",
-      "泡打粉 1/2茶匙",
-      "核桃碎 20g（可省略）"
-    ].join("\n"),
-    steps: [
-      "桂圓肉剪小塊，以溫豆漿或牛奶浸泡 15 分鐘，同時加入燕麥片讓燕麥吸飽水分變軟。",
-      "加入黑糖與打散的雞蛋拌勻至黑糖完全融化。",
-      "篩入低筋麵粉與泡打粉，以刮刀輕柔拌至無粉粒狀態，最後拌入一半核桃碎。",
-      "倒入鋪好烘焙紙的模具，表面撒上剩餘核桃碎，放入已預熱 180°C 的烤箱烤約 35～40 分鐘（或外鍋 1.5 杯水以電鍋蒸熟）。",
-      "用竹籤插入中心無沾黏即完成，放涼後切片享用，風味更溫潤。"
-    ].join("\n"),
-    notes: "使用電鍋蒸口感會偏 Q 軟，用烤箱則是紮實帶一點外皮焦香。冷藏保存 3 天，吃前略回溫會更香。",
-    createdAt: "2026-12-10T15:20:00+08:00"
-  }
-];
+const API_URL =
+  "https://script.google.com/macros/s/AKfycbwZFJZjqqEUkQXIyzpEIYni_G7FhokjOOeDkupn8GKwminpVi_ytGPuvLa2IZF2kuytqA/exec";
 
 /* =========================================================
-   資料存取層（預留 Google Apps Script API 串接介面）
+   資料轉換與存取層（Google Apps Script API）
    ========================================================= */
 
 /**
- * 讀取本地暫存的新增食譜
+ * 將試算表回傳的一列資料正規化，避免空值或數字型別造成錯誤
  */
-function loadCustomRecipesFromStorage() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.warn("無法讀取 localStorage：", err);
-    return [];
-  }
+function normalizeRecipe(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    id: source.id != null ? String(source.id).trim() : "",
+    title: source.title != null ? String(source.title).trim() : "",
+    category: source.category != null ? String(source.category).trim() : "",
+    servings: source.servings != null ? String(source.servings).trim() : "",
+    time: source.time != null ? String(source.time).trim() : "",
+    ingredients: source.ingredients != null ? String(source.ingredients) : "",
+    steps: source.steps != null ? String(source.steps) : "",
+    notes: source.notes != null ? String(source.notes) : "",
+    author: source.author != null ? String(source.author).trim() : "",
+    createdAt: source.createdAt != null ? String(source.createdAt).trim() : ""
+  };
 }
 
 /**
- * 寫入本地暫存的新增食譜
- */
-function saveCustomRecipesToStorage(recipes) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
-  } catch (err) {
-    console.warn("無法寫入 localStorage：", err);
-    throw new Error("瀏覽器暫存空間無法寫入，請檢查隱私設定或空間。");
-  }
-}
-
-/**
- * 讀取食譜列表
+ * 讀取試算表食譜列表
  * @returns {Promise<Array<Object>>}
  */
 async function fetchRecipes() {
-  // TODO: 未來替換為 Google Apps Script API
-  // 範例：
-  // if (GAS_API_URL) {
-  //   const response = await fetch(`${GAS_API_URL}?action=list`);
-  //   if (!response.ok) throw new Error("無法取得食譜資料");
-  //   const result = await response.json();
-  //   return Array.isArray(result) ? result : (result.recipes || []);
-  // }
+  const response = await fetch(API_URL, {
+    method: "GET",
+    cache: "no-store"
+  });
 
-  const customRecipes = loadCustomRecipesFromStorage();
-  // 新增的食譜排在最前面，方便測試確認
-  return [...customRecipes, ...MOCK_RECIPES];
+  if (!response.ok) {
+    throw new Error(`讀取食譜失敗（HTTP ${response.status}），請稍後再試。`);
+  }
+
+  const text = await response.text();
+  let result;
+  try {
+    result = JSON.parse(text);
+  } catch (err) {
+    throw new Error("API 回傳格式不是有效的 JSON，請確認 Apps Script 部署設定。");
+  }
+
+  if (result && (result.error || result.status === "error")) {
+    throw new Error(result.error || result.message || "讀取試算表資料時發生錯誤。");
+  }
+
+  const list = Array.isArray(result)
+    ? result
+    : Array.isArray(result && result.data)
+      ? result.data
+      : Array.isArray(result && result.recipes)
+        ? result.recipes
+        : [];
+
+  return list
+    .map(normalizeRecipe)
+    .filter((recipe) => recipe.title.length > 0);
 }
 
 /**
- * 新增一筆食譜
+ * 新增一筆食譜至 Google 試算表
+ * 為了避免 Google Apps Script 的 CORS 預檢錯誤（OPTIONS），
+ * 不使用 application/json，改用 text/plain;charset=utf-8 送出 JSON 字串。
  * @param {Object} data - 表單欄位資料
  * @returns {Promise<Object>} 新增完成後的食譜物件
  */
 async function submitRecipe(data) {
   const newRecipe = {
-    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    title: data.title.trim(),
-    category: data.category.trim(),
-    servings: data.servings.trim(),
-    cookTime: data.cookTime.trim(),
-    author: data.author.trim(),
+    id: `recipe-${Date.now()}`,
+    title: String(data.title || "").trim(),
+    category: String(data.category || "").trim(),
+    servings: String(data.servings || "").trim(),
+    time: String(data.time || "").trim(),
     ingredients: normalizeMultilineText(data.ingredients),
     steps: normalizeMultilineText(data.steps),
     notes: normalizeMultilineText(data.notes),
+    author: String(data.author || "").trim(),
     createdAt: new Date().toISOString()
   };
 
-  // TODO: 未來替換為 Google Apps Script API
-  // 提醒：GAS Web App 使用 text/plain 可避免觸發 CORS 預檢請求（OPTIONS）
-  // 範例：
-  // if (GAS_API_URL) {
-  //   const response = await fetch(GAS_API_URL, {
-  //     method: "POST",
-  //     headers: { "Content-Type": "text/plain;charset=utf-8" },
-  //     body: JSON.stringify({ action: "create", recipe: newRecipe })
-  //   });
-  //   if (!response.ok) throw new Error("儲存食譜失敗");
-  //   const result = await response.json();
-  //   if (result.error) throw new Error(result.error);
-  //   return result.recipe || newRecipe;
-  // }
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(newRecipe)
+  });
 
-  const customRecipes = loadCustomRecipesFromStorage();
-  saveCustomRecipesToStorage([newRecipe, ...customRecipes]);
+  if (!response.ok) {
+    throw new Error(`儲存食譜失敗（HTTP ${response.status}），請稍後再試。`);
+  }
+
+  const text = await response.text();
+  if (text && text.trim()) {
+    const trimmed = text.trim();
+    if (trimmed.startsWith("<")) {
+      throw new Error("API 回傳非預期網頁內容，請確認 Apps Script 存取權限已設為「所有人」。");
+    }
+
+    try {
+      const result = JSON.parse(trimmed);
+      if (result && (result.error || result.status === "error")) {
+        throw new Error(result.error || result.message || "儲存食譜時發生錯誤。");
+      }
+      if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+        return normalizeRecipe({ ...newRecipe, ...result.data });
+      }
+      if (result && result.recipe && typeof result.recipe === "object") {
+        return normalizeRecipe({ ...newRecipe, ...result.recipe });
+      }
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) {
+        throw err;
+      }
+    }
+  }
+
   return newRecipe;
 }
 
@@ -310,6 +201,8 @@ const state = {
   recipes: [],
   activeCategory: "全部",
   searchQuery: "",
+  isLoading: false,
+  isSubmitting: false,
   lastFocusedElement: null,
   toastTimer: null
 };
@@ -320,6 +213,7 @@ const els = {
   categoryFilters: document.getElementById("categoryFilters"),
   resultCount: document.getElementById("resultCount"),
   loadingState: document.getElementById("loadingState"),
+  loadingStateText: document.getElementById("loadingStateText"),
   errorState: document.getElementById("errorState"),
   errorStateText: document.getElementById("errorStateText"),
   retryBtn: document.getElementById("retryBtn"),
@@ -360,6 +254,35 @@ const els = {
 
   toast: document.getElementById("toast")
 };
+
+/* =========================================================
+   Loading 狀態控制
+   ========================================================= */
+
+function setLoadingState(loading) {
+  state.isLoading = loading;
+  els.loadingState.hidden = !loading;
+  if (loading && els.loadingStateText) {
+    els.loadingStateText.textContent = "正在載入食譜資料，請稍候...";
+  }
+  els.retryBtn.disabled = loading;
+  els.retryBtn.textContent = loading ? "載入中..." : "重新載入";
+  if (loading) {
+    els.resultCount.textContent = "載入中...";
+  }
+}
+
+function setSubmittingState(submitting) {
+  state.isSubmitting = submitting;
+  els.submitRecipeBtn.disabled = submitting;
+  els.submitRecipeBtn.textContent = submitting ? "送出中..." : "儲存食譜";
+
+  els.addModal.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.disabled = submitting;
+  });
+
+  els.openAddModalBtn.disabled = submitting;
+}
 
 /* =========================================================
    渲染函式
@@ -404,7 +327,7 @@ function buildRecipeCard(recipe) {
   meta.className = "recipe-card-meta";
 
   const servingsValue = (recipe.servings || "").trim();
-  const cookTimeValue = (recipe.cookTime || "").trim();
+  const timeValue = (recipe.time || "").trim();
 
   if (servingsValue) {
     const servingsItem = document.createElement("span");
@@ -413,14 +336,14 @@ function buildRecipeCard(recipe) {
     meta.appendChild(servingsItem);
   }
 
-  if (cookTimeValue) {
+  if (timeValue) {
     const timeItem = document.createElement("span");
     timeItem.className = "meta-item";
-    timeItem.append(createMetaIcon("time"), document.createTextNode(cookTimeValue));
+    timeItem.append(createMetaIcon("time"), document.createTextNode(timeValue));
     meta.appendChild(timeItem);
   }
 
-  if (!servingsValue && !cookTimeValue) {
+  if (!servingsValue && !timeValue) {
     const placeholder = document.createElement("span");
     placeholder.className = "meta-item";
     placeholder.textContent = "自由調整份量與時間";
@@ -486,6 +409,8 @@ function openModal(modalEl) {
 
 function closeModal(modalEl) {
   if (!modalEl || modalEl.hidden) return;
+  if (modalEl === els.addModal && state.isSubmitting) return;
+
   modalEl.hidden = true;
 
   const hasOpenModal = !els.detailModal.hidden || !els.addModal.hidden;
@@ -505,7 +430,7 @@ function openDetailModal(recipe) {
   els.detailTitle.textContent = recipe.title;
 
   els.detailServings.textContent = (recipe.servings || "").trim() || "未填寫";
-  els.detailCookTime.textContent = (recipe.cookTime || "").trim() || "未填寫";
+  els.detailCookTime.textContent = (recipe.time || "").trim() || "未填寫";
   els.detailAuthor.textContent = (recipe.author || "").trim() || "未署名";
 
   // 食材條列
@@ -544,6 +469,7 @@ function openDetailModal(recipe) {
 }
 
 function openAddModal() {
+  if (state.isSubmitting) return;
   clearFormErrors();
   els.recipeForm.reset();
   els.formSubmitError.hidden = true;
@@ -552,7 +478,6 @@ function openAddModal() {
   if (modalBody) modalBody.scrollTop = 0;
 
   openModal(els.addModal);
-  // 讓使用者可以直接開始輸入菜名
   setTimeout(() => {
     if (!els.addModal.hidden) els.inputTitle.focus();
   }, 40);
@@ -617,21 +542,22 @@ function validateForm() {
 
 async function handleFormSubmit(event) {
   event.preventDefault();
+  if (state.isSubmitting) return;
   if (!validateForm()) return;
 
   const payload = {
     title: els.inputTitle.value,
     category: els.inputCategory.value,
     servings: els.inputServings.value,
-    cookTime: els.inputCookTime.value,
-    author: els.inputAuthor.value,
+    time: els.inputCookTime.value,
     ingredients: els.inputIngredients.value,
     steps: els.inputSteps.value,
-    notes: els.inputNotes.value
+    notes: els.inputNotes.value,
+    author: els.inputAuthor.value
   };
 
-  els.submitRecipeBtn.disabled = true;
-  els.submitRecipeBtn.textContent = "儲存中...";
+  setSubmittingState(true);
+  els.formSubmitError.hidden = true;
 
   try {
     const saved = await submitRecipe(payload);
@@ -647,15 +573,15 @@ async function handleFormSubmit(event) {
       els.clearSearchBtn.hidden = true;
     }
 
+    els.errorState.hidden = true;
     renderRecipes();
+    setSubmittingState(false);
     closeModal(els.addModal);
-    showToast(`已新增「${saved.title}」到食譜筆記！`);
+    showToast(`已新增「${saved.title}」到試算表！`);
   } catch (err) {
     els.formSubmitError.textContent = err.message || "儲存時發生錯誤，請稍後再試。";
     els.formSubmitError.hidden = false;
-  } finally {
-    els.submitRecipeBtn.disabled = false;
-    els.submitRecipeBtn.textContent = "儲存食譜";
+    setSubmittingState(false);
   }
 }
 
@@ -690,7 +616,9 @@ function showToast(message) {
    ========================================================= */
 
 async function loadInitialRecipes() {
-  els.loadingState.hidden = false;
+  if (state.isLoading) return;
+
+  setLoadingState(true);
   els.errorState.hidden = true;
   els.emptyState.hidden = true;
   els.recipeGrid.textContent = "";
@@ -703,7 +631,7 @@ async function loadInitialRecipes() {
     els.errorState.hidden = false;
     els.resultCount.textContent = "";
   } finally {
-    els.loadingState.hidden = true;
+    setLoadingState(false);
   }
 }
 
@@ -712,7 +640,7 @@ function bindEvents() {
   els.searchInput.addEventListener("input", (event) => {
     state.searchQuery = event.target.value;
     els.clearSearchBtn.hidden = state.searchQuery.length === 0;
-    renderRecipes();
+    if (!state.isLoading) renderRecipes();
   });
 
   // 清除搜尋
@@ -721,7 +649,7 @@ function bindEvents() {
     els.searchInput.value = "";
     els.clearSearchBtn.hidden = true;
     els.searchInput.focus();
-    renderRecipes();
+    if (!state.isLoading) renderRecipes();
   });
 
   // 分類篩選
@@ -729,7 +657,7 @@ function bindEvents() {
     const button = event.target.closest(".filter-chip");
     if (!button) return;
     setActiveCategory(button.dataset.category);
-    renderRecipes();
+    if (!state.isLoading) renderRecipes();
   });
 
   // 重設篩選
@@ -738,7 +666,7 @@ function bindEvents() {
     els.searchInput.value = "";
     els.clearSearchBtn.hidden = true;
     setActiveCategory("全部");
-    renderRecipes();
+    if (!state.isLoading) renderRecipes();
   });
 
   // 重試讀取
