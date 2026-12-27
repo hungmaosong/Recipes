@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="16" fill="#a85e3c"/>
+  <!-- 熱氣 -->
+  <g fill="none" stroke="#fffdf9" stroke-width="3.6" stroke-linecap="round">
+    <path d="M23 26.5c-2.2-3.4 2.2-6.6 0-10.5"/>
+    <path d="M32 24.5c-2.4-4 2.4-7.6 0-12.5"/>
+    <path d="M41 26.5c-2.2-3.4 2.2-6.6 0-10.5"/>
+  </g>
+  <!-- 碗身與高台 -->
+  <path d="M13 33c0 11.4 8 16.5 19 16.5S51 44.4 51 33Z" fill="#fffdf9"/>
+  <path d="M24 47.5h16L38.2 53H25.8Z" fill="#fffdf9"/>
+  <!-- 碗緣細紋 -->
+  <path d="M17.5 38.2Q32 41 46.5 38.2" fill="none" stroke="#a85e3c" stroke-width="2" stroke-linecap="round" opacity="0.4"/>
+</svg>
