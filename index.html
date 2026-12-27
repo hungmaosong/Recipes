@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>食譜筆記｜日常家常與餐桌記錄</title>
+  <meta name="description" content="簡潔溫暖的純文字線上食譜筆記，記錄家常料理、湯品、點心與懶人食譜。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="page-shell">
+    <!-- 頁首 -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">記</span>
+          <div class="brand-text">
+            <h1 class="site-title">食譜筆記</h1>
+            <p class="site-subtitle">日常家常與餐桌文字記錄</p>
+          </div>
+        </div>
+        <button type="button" id="openAddModalBtn" class="btn btn-primary">
+          <span aria-hidden="true">＋</span>
+          <span>新增食譜</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主內容 -->
+    <main class="container main-content">
+      <!-- 搜尋與分類篩選 -->
+      <section class="toolbar" aria-label="搜尋與篩選食譜">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="搜尋菜名或食材，例如：雞湯、番茄、雞胸..."
+            autocomplete="off"
+            aria-label="搜尋菜名或食材"
+          >
+          <button type="button" id="clearSearchBtn" class="search-clear" aria-label="清除搜尋關鍵字" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="filter-bar">
+          <div class="category-filters" id="categoryFilters" role="group" aria-label="依分類篩選">
+            <button type="button" class="filter-chip is-active" data-category="全部" aria-pressed="true">全部</button>
+            <button type="button" class="filter-chip" data-category="主菜" aria-pressed="false">主菜</button>
+            <button type="button" class="filter-chip" data-category="湯品" aria-pressed="false">湯品</button>
+            <button type="button" class="filter-chip" data-category="點心" aria-pressed="false">點心</button>
+            <button type="button" class="filter-chip" data-category="懶人料理" aria-pressed="false">懶人料理</button>
+            <button type="button" class="filter-chip" data-category="減脂" aria-pressed="false">減脂</button>
+          </div>
+          <p class="result-count" id="resultCount" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- 載入中狀態 -->
+      <div id="loadingState" class="state-message" hidden>
+        <p>正在整理食譜筆記...</p>
+      </div>
+
+      <!-- 錯誤狀態 -->
+      <div id="errorState" class="state-message state-error" hidden>
+        <p id="errorStateText">讀取食譜時發生問題，請稍後再試。</p>
+        <button type="button" id="retryBtn" class="btn btn-secondary">重新載入</button>
+      </div>
+
+      <!-- 食譜卡片網格 -->
+      <section aria-label="食譜列表">
+        <div id="recipeGrid" class="recipe-grid"></div>
+      </section>
+
+      <!-- 無結果狀態 -->
+      <div id="emptyState" class="empty-state" hidden>
+        <p class="empty-title">找不到符合條件的食譜</p>
+        <p class="empty-desc">試試其他菜名、食材關鍵字，或切換分類看看。</p>
+        <button type="button" id="resetFilterBtn" class="btn btn-secondary">顯示全部食譜</button>
+      </div>
+    </main>
+
+    <!-- 頁尾 -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>純文字食譜筆記．靜態前端版本（目前使用範例資料與瀏覽器 localStorage）</p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 詳細食譜 Modal -->
+  <div id="detailModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden>
+    <div class="modal-panel modal-detail">
+      <div class="modal-header">
+        <div class="modal-header-main">
+          <span id="detailCategory" class="category-badge"></span>
+          <h2 id="detailTitle" class="modal-title detail-title"></h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="detailModal" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <dl class="detail-meta">
+          <div class="detail-meta-item">
+            <dt>幾人份</dt>
+            <dd id="detailServings"></dd>
+          </div>
+          <div class="detail-meta-item">
+            <dt>料理時間</dt>
+            <dd id="detailCookTime"></dd>
+          </div>
+          <div class="detail-meta-item">
+            <dt>作者</dt>
+            <dd id="detailAuthor"></dd>
+          </div>
+        </dl>
+
+        <section class="detail-section">
+          <h3 class="detail-section-title">食材與份量</h3>
+          <ul id="detailIngredients" class="ingredient-list"></ul>
+        </section>
+
+        <section class="detail-section">
+          <h3 class="detail-section-title">料理方式</h3>
+          <ol id="detailSteps" class="step-list"></ol>
+        </section>
+
+        <section class="detail-section detail-note-section">
+          <h3 class="detail-section-title">備註</h3>
+          <p id="detailNotes" class="detail-notes"></p>
+        </section>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="detailModal">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增食譜 Modal -->
+  <div id="addModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addModalTitle" hidden>
+    <div class="modal-panel modal-form">
+      <div class="modal-header">
+        <div>
+          <p class="modal-eyebrow">寫下新的一頁</p>
+          <h2 id="addModalTitle" class="modal-title">新增食譜</h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="addModal" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <form id="recipeForm" novalidate>
+        <div class="modal-body form-grid">
+          <div class="form-field form-field-full">
+            <label for="inputTitle" class="form-label">菜名 <span class="required-mark" aria-hidden="true">*</span></label>
+            <input type="text" id="inputTitle" name="title" class="form-input" placeholder="例如：家常三杯杏鮑菇" required>
+            <p class="field-error" id="errorTitle" role="alert" hidden></p>
+          </div>
+
+          <div class="form-field">
+            <label for="inputCategory" class="form-label">分類 <span class="required-mark" aria-hidden="true">*</span></label>
+            <select id="inputCategory" name="category" class="form-select" required>
+              <option value="">請選擇分類</option>
+              <option value="主菜">主菜</option>
+              <option value="湯品">湯品</option>
+              <option value="點心">點心</option>
+              <option value="懶人料理">懶人料理</option>
+              <option value="減脂">減脂</option>
+            </select>
+            <p class="field-error" id="errorCategory" role="alert" hidden></p>
+          </div>
+
+          <div class="form-field">
+            <label for="inputCookTime" class="form-label">料理時間</label>
+            <select id="inputCookTime" name="cookTime" class="form-select">
+              <option value="">未指定</option>
+              <option value="15分鐘內">15分鐘內</option>
+              <option value="30分鐘內">30分鐘內</option>
+              <option value="1小時以上">1小時以上</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="inputServings" class="form-label">幾人份</label>
+            <input type="text" id="inputServings" name="servings" class="form-input" placeholder="例如：2人份">
+          </div>
+
+          <div class="form-field">
+            <label for="inputAuthor" class="form-label">作者</label>
+            <input type="text" id="inputAuthor" name="author" class="form-input" placeholder="例如：媽媽、阿明">
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="inputIngredients" class="form-label">食材與份量 <span class="required-mark" aria-hidden="true">*</span></label>
+            <p class="field-hint">一行寫一種食材與份量，閱讀時會自動條列呈現。</p>
+            <textarea id="inputIngredients" name="ingredients" class="form-textarea" rows="5" placeholder="雞蛋 3顆&#10;牛番茄 2顆&#10;蔥花 1把&#10;鹽 1/2茶匙" required></textarea>
+            <p class="field-error" id="errorIngredients" role="alert" hidden></p>
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="inputSteps" class="form-label">料理方式 <span class="required-mark" aria-hidden="true">*</span></label>
+            <p class="field-hint">請照步驟換行書寫，會自動加上步驟編號。</p>
+            <textarea id="inputSteps" name="steps" class="form-textarea" rows="6" placeholder="番茄洗淨切塊，雞蛋打散加少許鹽。&#10;熱鍋下油，先將蛋液炒至半熟盛起。&#10;同鍋下番茄炒軟出水，再倒回炒蛋拌勻即可。" required></textarea>
+            <p class="field-error" id="errorSteps" role="alert" hidden></p>
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="inputNotes" class="form-label">備註</label>
+            <textarea id="inputNotes" name="notes" class="form-textarea" rows="3" placeholder="可寫下調味小撇步、保存方式或替代食材..."></textarea>
+          </div>
+
+          <p class="form-status-error form-field-full" id="formSubmitError" role="alert" hidden></p>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="addModal">取消</button>
+          <button type="submit" id="submitRecipeBtn" class="btn btn-primary">儲存食譜</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 提示訊息 Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
