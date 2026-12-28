@@ -14,10 +14,16 @@ const API_URL =
    ========================================================= */
 
 /**
- * 將試算表回傳的一列資料正規化，避免空值或數字型別造成錯誤
+ * 將試算表回傳的一列資料正規化，避免空值、數字型別或標題前後空白造成錯誤
  */
 function normalizeRecipe(raw) {
-  const source = raw && typeof raw === "object" ? raw : {};
+  const source = {};
+  if (raw && typeof raw === "object") {
+    Object.keys(raw).forEach((key) => {
+      source[key.trim()] = raw[key];
+    });
+  }
+
   return {
     id: source.id != null ? String(source.id).trim() : "",
     title: source.title != null ? String(source.title).trim() : "",
@@ -72,6 +78,36 @@ async function fetchRecipes() {
 }
 
 /**
+ * 解析 Apps Script POST 回應
+ */
+async function parsePostResponse(response, fallbackErrorMessage) {
+  if (!response.ok) {
+    throw new Error(`${fallbackErrorMessage}（HTTP ${response.status}），請稍後再試。`);
+  }
+
+  const text = await response.text();
+  if (!text || !text.trim()) return null;
+
+  const trimmed = text.trim();
+  if (trimmed.startsWith("<")) {
+    throw new Error("API 回傳非預期網頁內容，請確認 Apps Script 存取權限已設為「所有人」。");
+  }
+
+  try {
+    const result = JSON.parse(trimmed);
+    if (result && (result.error || result.status === "error" || result.ok === false || result.success === false)) {
+      throw new Error(result.error || result.message || fallbackErrorMessage);
+    }
+    return result;
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
  * 新增一筆食譜至 Google 試算表
  * 為了避免 Google Apps Script 的 CORS 預檢錯誤（OPTIONS），
  * 不使用 application/json，改用 text/plain;charset=utf-8 送出 JSON 字串。
@@ -98,36 +134,70 @@ async function submitRecipe(data) {
     body: JSON.stringify(newRecipe)
   });
 
-  if (!response.ok) {
-    throw new Error(`儲存食譜失敗（HTTP ${response.status}），請稍後再試。`);
+  const result = await parsePostResponse(response, "儲存食譜失敗");
+  if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+    return normalizeRecipe({ ...newRecipe, ...result.data });
   }
-
-  const text = await response.text();
-  if (text && text.trim()) {
-    const trimmed = text.trim();
-    if (trimmed.startsWith("<")) {
-      throw new Error("API 回傳非預期網頁內容，請確認 Apps Script 存取權限已設為「所有人」。");
-    }
-
-    try {
-      const result = JSON.parse(trimmed);
-      if (result && (result.error || result.status === "error")) {
-        throw new Error(result.error || result.message || "儲存食譜時發生錯誤。");
-      }
-      if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
-        return normalizeRecipe({ ...newRecipe, ...result.data });
-      }
-      if (result && result.recipe && typeof result.recipe === "object") {
-        return normalizeRecipe({ ...newRecipe, ...result.recipe });
-      }
-    } catch (err) {
-      if (!(err instanceof SyntaxError)) {
-        throw err;
-      }
-    }
+  if (result && result.recipe && typeof result.recipe === "object") {
+    return normalizeRecipe({ ...newRecipe, ...result.recipe });
+  }
+  if (result && result.id != null && String(result.id).trim()) {
+    return normalizeRecipe({ ...newRecipe, id: result.id });
   }
 
   return newRecipe;
+}
+
+/**
+ * 更新既有食譜至 Google 試算表
+ * 送出 { action: "update", id, ... }，需搭配支援 update action 的 Apps Script doPost。
+ * @param {Object} originalRecipe - 原本的食譜物件（保留 id 與 createdAt）
+ * @param {Object} data - 修改後的表單欄位資料
+ * @returns {Promise<Object>} 更新完成後的食譜物件
+ */
+async function updateRecipe(originalRecipe, data) {
+  const targetId = String(originalRecipe && originalRecipe.id ? originalRecipe.id : "").trim();
+  if (!targetId) {
+    throw new Error("這筆食譜缺少 id，無法更新。");
+  }
+
+  const updatedRecipe = {
+    id: targetId,
+    title: String(data.title || "").trim(),
+    category: String(data.category || "").trim(),
+    servings: String(data.servings || "").trim(),
+    time: String(data.time || "").trim(),
+    ingredients: normalizeMultilineText(data.ingredients),
+    steps: normalizeMultilineText(data.steps),
+    notes: normalizeMultilineText(data.notes),
+    author: String(data.author || "").trim(),
+    createdAt: originalRecipe.createdAt || new Date().toISOString()
+  };
+
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      action: "update",
+      ...updatedRecipe
+    })
+  });
+
+  const result = await parsePostResponse(response, "更新食譜失敗");
+
+  // 防止舊版 doPost 忽略 action:"update" 而產生新 id 新增重複列
+  if (result && result.id != null && String(result.id).trim() && String(result.id).trim() !== targetId) {
+    throw new Error("後端尚未支援更新食譜功能，請先更新 Apps Script 的 doPost 並重新部署「新版本」。");
+  }
+
+  if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+    return normalizeRecipe({ ...updatedRecipe, ...result.data, id: targetId });
+  }
+  if (result && result.recipe && typeof result.recipe === "object") {
+    return normalizeRecipe({ ...updatedRecipe, ...result.recipe, id: targetId });
+  }
+
+  return updatedRecipe;
 }
 
 /* =========================================================
@@ -203,7 +273,11 @@ const state = {
   searchQuery: "",
   isLoading: false,
   isSubmitting: false,
+  currentDetailRecipe: null,
+  editingRecipe: null,
+  pendingPayload: null,
   lastFocusedElement: null,
+  confirmReturnFocus: null,
   toastTimer: null
 };
 
@@ -232,9 +306,12 @@ const els = {
   detailIngredients: document.getElementById("detailIngredients"),
   detailSteps: document.getElementById("detailSteps"),
   detailNotes: document.getElementById("detailNotes"),
+  editRecipeBtn: document.getElementById("editRecipeBtn"),
 
-  // 新增食譜 Modal
+  // 新增／編輯食譜 Modal
   addModal: document.getElementById("addModal"),
+  addModalEyebrow: document.getElementById("addModalEyebrow"),
+  addModalTitle: document.getElementById("addModalTitle"),
   recipeForm: document.getElementById("recipeForm"),
   submitRecipeBtn: document.getElementById("submitRecipeBtn"),
   formSubmitError: document.getElementById("formSubmitError"),
@@ -251,6 +328,22 @@ const els = {
   errorCategory: document.getElementById("errorCategory"),
   errorIngredients: document.getElementById("errorIngredients"),
   errorSteps: document.getElementById("errorSteps"),
+
+  // 送出前確認 Modal
+  confirmModal: document.getElementById("confirmModal"),
+  confirmModalTitle: document.getElementById("confirmModalTitle"),
+  confirmHint: document.getElementById("confirmHint"),
+  confirmCategory: document.getElementById("confirmCategory"),
+  confirmTitle: document.getElementById("confirmTitle"),
+  confirmMeta: document.getElementById("confirmMeta"),
+  confirmIngredientCount: document.getElementById("confirmIngredientCount"),
+  confirmIngredients: document.getElementById("confirmIngredients"),
+  confirmStepCount: document.getElementById("confirmStepCount"),
+  confirmSteps: document.getElementById("confirmSteps"),
+  confirmNotesBlock: document.getElementById("confirmNotesBlock"),
+  confirmNotes: document.getElementById("confirmNotes"),
+  cancelConfirmBtn: document.getElementById("cancelConfirmBtn"),
+  confirmSubmitBtn: document.getElementById("confirmSubmitBtn"),
 
   toast: document.getElementById("toast")
 };
@@ -274,10 +367,22 @@ function setLoadingState(loading) {
 
 function setSubmittingState(submitting) {
   state.isSubmitting = submitting;
+  const isEditing = Boolean(state.editingRecipe);
+
   els.submitRecipeBtn.disabled = submitting;
-  els.submitRecipeBtn.textContent = submitting ? "送出中..." : "儲存食譜";
+  els.submitRecipeBtn.textContent = isEditing ? "儲存修改" : "儲存食譜";
+
+  els.confirmSubmitBtn.disabled = submitting;
+  els.confirmSubmitBtn.textContent = submitting
+    ? (isEditing ? "更新中..." : "上傳中...")
+    : (isEditing ? "確認修改" : "確認上傳");
+
+  els.cancelConfirmBtn.disabled = submitting;
 
   els.addModal.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.disabled = submitting;
+  });
+  els.confirmModal.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.disabled = submitting;
   });
 
@@ -396,35 +501,61 @@ function renderRecipes() {
    Modal 控制
    ========================================================= */
 
-function openModal(modalEl) {
-  state.lastFocusedElement = document.activeElement;
-  modalEl.hidden = false;
-  document.body.classList.add("modal-open");
+function syncBodyScrollLock() {
+  const hasOpenModal =
+    !els.detailModal.hidden || !els.addModal.hidden || !els.confirmModal.hidden;
+  document.body.classList.toggle("modal-open", hasOpenModal);
+}
 
-  const closeBtn = modalEl.querySelector(".modal-close");
-  if (closeBtn) {
-    closeBtn.focus();
+function openModal(modalEl, options = {}) {
+  if (!options.preserveFocus) {
+    state.lastFocusedElement = document.activeElement;
+  }
+  modalEl.hidden = false;
+  syncBodyScrollLock();
+
+  if (options.initialFocus) {
+    options.initialFocus.focus();
+  } else {
+    const closeBtn = modalEl.querySelector(".modal-close");
+    if (closeBtn) closeBtn.focus();
   }
 }
 
-function closeModal(modalEl) {
+function closeModal(modalEl, options = {}) {
   if (!modalEl || modalEl.hidden) return;
-  if (modalEl === els.addModal && state.isSubmitting) return;
-
-  modalEl.hidden = true;
-
-  const hasOpenModal = !els.detailModal.hidden || !els.addModal.hidden;
-  if (!hasOpenModal) {
-    document.body.classList.remove("modal-open");
+  if (state.isSubmitting && (modalEl === els.addModal || modalEl === els.confirmModal)) {
+    return;
   }
 
-  if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
+  modalEl.hidden = true;
+  syncBodyScrollLock();
+
+  if (modalEl === els.confirmModal) {
+    state.pendingPayload = null;
+    if (!options.skipFocusRestore && state.confirmReturnFocus && typeof state.confirmReturnFocus.focus === "function") {
+      state.confirmReturnFocus.focus();
+    }
+    state.confirmReturnFocus = null;
+    return;
+  }
+
+  if (modalEl === els.addModal) {
+    state.editingRecipe = null;
+    state.pendingPayload = null;
+  } else if (modalEl === els.detailModal) {
+    state.currentDetailRecipe = null;
+  }
+
+  if (!options.skipFocusRestore && state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
     state.lastFocusedElement.focus();
     state.lastFocusedElement = null;
   }
 }
 
 function openDetailModal(recipe) {
+  state.currentDetailRecipe = recipe;
+
   els.detailCategory.textContent = recipe.category || "未分類";
   els.detailCategory.dataset.category = recipe.category || "";
   els.detailTitle.textContent = recipe.title;
@@ -432,6 +563,11 @@ function openDetailModal(recipe) {
   els.detailServings.textContent = (recipe.servings || "").trim() || "未填寫";
   els.detailCookTime.textContent = (recipe.time || "").trim() || "未填寫";
   els.detailAuthor.textContent = (recipe.author || "").trim() || "未署名";
+
+  // 沒有 id 的舊資料無法精準定位更新，停用編輯按鈕
+  const hasId = Boolean((recipe.id || "").trim());
+  els.editRecipeBtn.disabled = !hasId;
+  els.editRecipeBtn.title = hasId ? "" : "此筆資料缺少 id，無法編輯";
 
   // 食材條列
   els.detailIngredients.textContent = "";
@@ -461,18 +597,26 @@ function openDetailModal(recipe) {
     els.detailNotes.classList.add("is-empty");
   }
 
-  // 回到頂端再開啟
   const modalBody = els.detailModal.querySelector(".modal-body");
   if (modalBody) modalBody.scrollTop = 0;
 
   openModal(els.detailModal);
 }
 
+function setFormMode(editingRecipe) {
+  state.editingRecipe = editingRecipe || null;
+  const isEditing = Boolean(state.editingRecipe);
+
+  els.addModalEyebrow.textContent = isEditing ? "修改這一道食譜" : "寫下新的一頁";
+  els.addModalTitle.textContent = isEditing ? "編輯食譜" : "新增食譜";
+  els.submitRecipeBtn.textContent = isEditing ? "儲存修改" : "儲存食譜";
+}
+
 function openAddModal() {
   if (state.isSubmitting) return;
   clearFormErrors();
   els.recipeForm.reset();
-  els.formSubmitError.hidden = true;
+  setFormMode(null);
 
   const modalBody = els.addModal.querySelector(".modal-body");
   if (modalBody) modalBody.scrollTop = 0;
@@ -481,6 +625,96 @@ function openAddModal() {
   setTimeout(() => {
     if (!els.addModal.hidden) els.inputTitle.focus();
   }, 40);
+}
+
+function openEditModal(recipe) {
+  if (state.isSubmitting || !recipe || !recipe.id) return;
+
+  // 保留原本觸發詳細視窗的元素，關閉編輯視窗時焦點能回到卡片
+  const originFocus = state.lastFocusedElement;
+  closeModal(els.detailModal, { skipFocusRestore: true });
+  state.lastFocusedElement = originFocus;
+
+  clearFormErrors();
+  els.recipeForm.reset();
+  setFormMode(recipe);
+
+  els.inputTitle.value = recipe.title || "";
+  els.inputCategory.value = recipe.category || "";
+  els.inputServings.value = recipe.servings || "";
+  els.inputCookTime.value = recipe.time || "";
+  els.inputAuthor.value = recipe.author || "";
+  els.inputIngredients.value = recipe.ingredients || "";
+  els.inputSteps.value = recipe.steps || "";
+  els.inputNotes.value = recipe.notes || "";
+
+  const modalBody = els.addModal.querySelector(".modal-body");
+  if (modalBody) modalBody.scrollTop = 0;
+
+  openModal(els.addModal, { preserveFocus: true });
+  setTimeout(() => {
+    if (!els.addModal.hidden) els.inputTitle.focus();
+  }, 40);
+}
+
+function openConfirmModal(payload) {
+  state.pendingPayload = payload;
+  state.confirmReturnFocus = document.activeElement;
+
+  const isEditing = Boolean(state.editingRecipe);
+  els.confirmModalTitle.textContent = isEditing ? "確認儲存修改？" : "確認新增這道食譜？";
+  els.confirmHint.textContent = isEditing
+    ? "請確認修改後的內容無誤，再覆寫回試算表。"
+    : "確認內容無誤後，再按下右側按鈕上傳至試算表。";
+  els.confirmSubmitBtn.textContent = isEditing ? "確認修改" : "確認上傳";
+
+  const category = payload.category.trim();
+  els.confirmCategory.textContent = category || "未分類";
+  els.confirmCategory.dataset.category = category;
+  els.confirmTitle.textContent = payload.title.trim();
+
+  const metaParts = [
+    payload.servings.trim() || "未填寫份量",
+    payload.time.trim() || "未指定時間",
+    payload.author.trim() ? `記錄者：${payload.author.trim()}` : "未署名"
+  ];
+  els.confirmMeta.textContent = metaParts.join(" ・ ");
+
+  const ingredientLines = splitLines(payload.ingredients);
+  els.confirmIngredientCount.textContent = String(ingredientLines.length);
+  els.confirmIngredients.textContent = "";
+  ingredientLines.forEach((item) => {
+    const li = document.createElement("li");
+    li.textContent = item;
+    els.confirmIngredients.appendChild(li);
+  });
+
+  const stepLines = splitLines(payload.steps);
+  els.confirmStepCount.textContent = String(stepLines.length);
+  els.confirmSteps.textContent = "";
+  stepLines.forEach((step) => {
+    const li = document.createElement("li");
+    li.textContent = stripLeadingStepNumber(step);
+    els.confirmSteps.appendChild(li);
+  });
+
+  const noteText = normalizeMultilineText(payload.notes);
+  if (noteText) {
+    els.confirmNotes.textContent = noteText;
+    els.confirmNotesBlock.hidden = false;
+  } else {
+    els.confirmNotes.textContent = "";
+    els.confirmNotesBlock.hidden = true;
+  }
+
+  const modalBody = els.confirmModal.querySelector(".modal-body");
+  if (modalBody) modalBody.scrollTop = 0;
+
+  // 預設聚焦在「返回修改」，避免連按 Enter／空白鍵誤送出
+  openModal(els.confirmModal, {
+    preserveFocus: true,
+    initialFocus: els.cancelConfirmBtn
+  });
 }
 
 /* =========================================================
@@ -540,7 +774,7 @@ function validateForm() {
   return true;
 }
 
-async function handleFormSubmit(event) {
+function handleFormSubmit(event) {
   event.preventDefault();
   if (state.isSubmitting) return;
   if (!validateForm()) return;
@@ -556,14 +790,37 @@ async function handleFormSubmit(event) {
     author: els.inputAuthor.value
   };
 
+  els.formSubmitError.hidden = true;
+  openConfirmModal(payload);
+}
+
+async function handleConfirmedSubmit() {
+  if (state.isSubmitting || !state.pendingPayload) return;
+
+  const payload = state.pendingPayload;
+  const targetRecipe = state.editingRecipe;
+  const isEditing = Boolean(targetRecipe);
+
   setSubmittingState(true);
   els.formSubmitError.hidden = true;
 
   try {
-    const saved = await submitRecipe(payload);
-    state.recipes = [saved, ...state.recipes];
+    const saved = isEditing
+      ? await updateRecipe(targetRecipe, payload)
+      : await submitRecipe(payload);
 
-    // 若目前篩選條件會遮蔽剛新增的食譜，自動切回全部以便立即確認
+    if (isEditing) {
+      const idx = state.recipes.findIndex((item) => item.id === targetRecipe.id);
+      if (idx !== -1) {
+        state.recipes[idx] = saved;
+      } else {
+        state.recipes = [saved, ...state.recipes];
+      }
+    } else {
+      state.recipes = [saved, ...state.recipes];
+    }
+
+    // 若目前篩選條件會遮蔽剛新增／編輯的食譜，自動切回全部以便立即確認
     if (state.activeCategory !== "全部" && state.activeCategory !== saved.category) {
       setActiveCategory("全部");
     }
@@ -576,12 +833,14 @@ async function handleFormSubmit(event) {
     els.errorState.hidden = true;
     renderRecipes();
     setSubmittingState(false);
+    closeModal(els.confirmModal, { skipFocusRestore: true });
     closeModal(els.addModal);
-    showToast(`已新增「${saved.title}」到試算表！`);
+    showToast(isEditing ? `已更新「${saved.title}」！` : `已新增「${saved.title}」到試算表！`);
   } catch (err) {
+    setSubmittingState(false);
+    closeModal(els.confirmModal);
     els.formSubmitError.textContent = err.message || "儲存時發生錯誤，請稍後再試。";
     els.formSubmitError.hidden = false;
-    setSubmittingState(false);
   }
 }
 
@@ -675,8 +934,18 @@ function bindEvents() {
   // 開啟新增食譜視窗
   els.openAddModalBtn.addEventListener("click", openAddModal);
 
-  // 表單送出
+  // 在詳細視窗點擊編輯
+  els.editRecipeBtn.addEventListener("click", () => {
+    if (state.currentDetailRecipe) {
+      openEditModal(state.currentDetailRecipe);
+    }
+  });
+
+  // 表單送出（先開啟確認視窗）
   els.recipeForm.addEventListener("submit", handleFormSubmit);
+
+  // 確認視窗正式送出
+  els.confirmSubmitBtn.addEventListener("click", handleConfirmedSubmit);
 
   // 關閉 Modal（關閉按鈕與點擊遮罩背景）
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -686,7 +955,7 @@ function bindEvents() {
     });
   });
 
-  [els.detailModal, els.addModal].forEach((modal) => {
+  [els.detailModal, els.addModal, els.confirmModal].forEach((modal) => {
     modal.addEventListener("click", (event) => {
       if (event.target === modal) {
         closeModal(modal);
@@ -694,10 +963,12 @@ function bindEvents() {
     });
   });
 
-  // 按 Esc 關閉彈窗
+  // 按 Esc 關閉最上層彈窗
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (!els.addModal.hidden) {
+    if (!els.confirmModal.hidden) {
+      closeModal(els.confirmModal);
+    } else if (!els.addModal.hidden) {
       closeModal(els.addModal);
     } else if (!els.detailModal.hidden) {
       closeModal(els.detailModal);

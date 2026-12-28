@@ -199,6 +199,12 @@ button {
   transform: none;
 }
 
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
 .btn-primary {
   background: var(--accent);
   color: #fffdf9;
@@ -551,6 +557,11 @@ button {
   animation: fadeIn 0.18s ease;
 }
 
+.modal-backdrop-nested {
+  z-index: 60;
+  background: rgba(38, 31, 24, 0.54);
+}
+
 .modal-panel {
   width: 100%;
   max-height: min(88vh, 860px);
@@ -570,6 +581,10 @@ button {
 
 .modal-form {
   max-width: 640px;
+}
+
+.modal-confirm {
+  max-width: 540px;
 }
 
 .modal-form form {
@@ -653,6 +668,10 @@ button {
   padding: 14px 28px;
   border-top: 1px solid var(--border-light);
   background: #faf6ef;
+}
+
+.modal-footer-split {
+  justify-content: space-between;
 }
 
 /* ---------- 詳細食譜內容 ---------- */
@@ -880,6 +899,79 @@ button {
   background: #fceee9;
   color: #9e3929;
   font-size: 0.88rem;
+}
+
+/* ---------- 送出前確認預覽 ---------- */
+.confirm-hint {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+
+.confirm-preview {
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: var(--bg-page);
+}
+
+.confirm-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 6px;
+}
+
+.confirm-preview-title {
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.confirm-preview-meta {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+.confirm-preview-block + .confirm-preview-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(212, 199, 181, 0.7);
+}
+
+.confirm-preview-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.confirm-preview-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.confirm-preview-list li + li {
+  margin-top: 3px;
+}
+
+.confirm-preview-notes {
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ---------- Toast ---------- */
